@@ -107,10 +107,9 @@ def train_imitation_learning(
             policy.train()
             logits = policy(observations[indices])
             policy.eval()
-            loss = nn.functional.cross_entropy(logits, targets[indices])
+            loss = nn.functional.cross_entropy(logits, targets[indices].to(logits.device))
             loss.backward()
-            if clip_norm is not None:
-                nn.utils.clip_grad_norm_(policy.parameters(), clip_norm)
+            nn.utils.clip_grad_norm_(policy.parameters(), max_norm=clip_norm)
             optimizer.step()
             total_loss += loss.item() * len(indices)
             num_seen += len(indices)

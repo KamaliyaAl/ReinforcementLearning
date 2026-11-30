@@ -35,22 +35,11 @@ class Residual(nn.Module):
             block: nn.Module):
         super().__init__()
         self.block = block
-        in_c = getattr(block, 'in_channels', None)
-        out_c = getattr(block, 'out_channels', None)
-        if in_c is not None and out_c is not None and in_c != out_c:
-            linear_fn = getattr(block, 'linear_layer', None)
-            if linear_fn is not None:
-                self.bypass = linear_fn(in_c, out_c)
-            else:
-                self.bypass = nn.Conv2d(in_c, out_c, kernel_size=1)
-        else:
-            self.bypass = nn.Identity()
-
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        return self.forward(x)
+        self.bypass = (nn.Identity() if block.in_channels == block.out_channels
+                       else nn.Linear(block.in_channels, block.out_channels))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.bypass(x) + self.block(x)
+        return self.bypass(x.transpose(1, -1)).transpose(1, -1) + self.block(x)
 
 
 class Bottleneck(nn.Module):
@@ -101,33 +90,20 @@ class Bottleneck(nn.Module):
         super().__init__()
         self.in_channels = in_channels
         self.out_channels = out_channels
-        self.linear_layer = linear_layer
         mid_channels = int(in_channels * bottleneck)
-
-        self.norm1 = norm_layer(in_channels)
-        self.linear1 = linear_layer(in_channels, mid_channels)
-        self.act1 = activation()
-
-        self.norm2 = norm_layer(mid_channels)
-        self.linear2 = linear_layer(mid_channels, mid_channels, **kwargs)
-        self.act2 = activation()
-
-        self.norm3 = norm_layer(mid_channels)
-        self.linear3 = linear_layer(mid_channels, out_channels)
-
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        return self.forward(x)
+        self.bottleneck_block = nn.Sequential(
+            norm_layer(in_channels),
+            linear_layer(in_channels, mid_channels),
+            activation(),
+            norm_layer(mid_channels),
+            linear_layer(mid_channels, mid_channels, **kwargs),
+            activation(),
+            norm_layer(mid_channels),
+            linear_layer(mid_channels, out_channels),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.norm1(x)
-        x = self.linear1(x)
-        x = self.act1(x)
-        x = self.norm2(x)
-        x = self.linear2(x)
-        x = self.act2(x)
-        x = self.norm3(x)
-        x = self.linear3(x)
-        return x
+        return self.bottleneck_block(x)
 
 
 class ResNet(nn.Module):
@@ -161,20 +137,16 @@ class ResNet(nn.Module):
         **kwargs
     ):
         super().__init__()
+        self.layers = torch.nn.Sequential()
+
         self.n_channels = n_channels
         self.n_modules = n_modules
 
-        blocks = []
-        for i in range(len(n_channels)):
-            if i > 0:
-                blocks.append(Residual(Bottleneck(n_channels[i - 1], n_channels[i], **kwargs)))
-            for _ in range(n_modules[i]):
-                blocks.append(Residual(Bottleneck(n_channels[i], n_channels[i], **kwargs)))
-
-        self.layers = nn.Sequential(*blocks)
-
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
-        return self.forward(x)
+        for index, channels in enumerate(n_channels):
+            for _ in range(n_modules[index]):
+                self.layers.append(Residual(Bottleneck(channels, channels, **kwargs)))
+            if index + 1 < len(n_channels):
+                self.layers.append(Residual(Bottleneck(channels, n_channels[index + 1], **kwargs)))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.layers(x)

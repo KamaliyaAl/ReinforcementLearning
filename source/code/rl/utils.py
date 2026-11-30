@@ -32,11 +32,31 @@ def encode_board(grid, num_classes):
 
 
 def sample_action(logits, T=1.0):
-    logits = torch.as_tensor(logits, dtype=torch.float32)
+    """Sample an action from the distribution ``softmax(logits / T)``.
+
+    In case the T <= 0, selects the action with the highest logit.
+    In other cases, calculates probabilities and samples from them using
+    torch.multinomial.
+
+    Parameters
+    ----------
+    logits : numpy.ndarray or torch.Tensor
+        Unnormalized log-probabilities of the actions, shape ``(num_actions,)``.
+        An action that must never be chosen (for example an illegal move) gets
+        the logit ``-inf``; the caller sets it before the call.
+    T : float
+        Temperature. T <= 0 takes the action with the highest logit.
+
+    Returns
+    -------
+    int
+        Index of the chosen action.
+    """
+    logits = torch.as_tensor(logits).float()
     if T <= 0:
-        return int(torch.argmax(logits).item())
-    probs = torch.softmax(logits / T, dim=-1)
-    return int(torch.multinomial(probs, num_samples=1).item())
+        return int(logits.argmax())
+    probabilities = torch.softmax(logits / T, dim=-1)
+    return int(torch.multinomial(probabilities, num_samples=1))
 
 
 def accuracy(policy, inputs, actions, batch_size=2048):

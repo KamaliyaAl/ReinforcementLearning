@@ -111,9 +111,6 @@ def replace_code() -> None:
     hidden_dir = src_dir / ".code"
     init_file = hidden_dir / "__init__.py"
 
-    if not init_file.is_file():
-        return
-
     # Remove the normal source.code package and all its imported submodules.
     for module_name in list(sys.modules):
         if module_name == "source.code" or module_name.startswith("source.code."):
